@@ -182,13 +182,14 @@ describe("extractTessDataStreams", () => {
  * layout: `4, 8, 2, N`, then N strip sizes, then the tail `a, b, 2, TOTAL`
  * (the literal `2` immediately before `TOTAL` is load-bearing — see
  * `findWordAfterTotalMarker` — so this writes the real four-word tail
- * rather than `TOTAL` alone). `a`/`b` are arbitrary filler: nothing reads
- * them.
+ * rather than `TOTAL` alone). `a`/`b` default to the real `12, 100`;
+ * `tailLead` overrides them to build a look-alike record instead.
  */
 function buildTessellationBlock(
   stripSizes: readonly number[],
   positions: readonly number[],
   normals: readonly number[],
+  tailLead: readonly [number, number] = [12, 100],
 ): Uint8Array {
   const total = stripSizes.reduce((sum, size) => sum + size, 0);
   const wordCount =
@@ -205,7 +206,7 @@ function buildTessellationBlock(
     view.setUint32(word * 4, size, true);
     word += 1;
   }
-  for (const tailWord of [12, 100, 2, total]) {
+  for (const tailWord of [...tailLead, 2, total]) {
     view.setUint32(word * 4, tailWord, true);
     word += 1;
   }
@@ -493,7 +494,7 @@ describe("decodeTessDataStream", () => {
   it("decodes a block correctly even when its own vertex total equals the tail's leading constant", () => {
     // Regression test: a real customer part had three small blocks that
     // each tessellated to exactly 12 vertices -- the same value as `12`,
-    // the tail's own leading (otherwise-unused) constant word. Matching
+    // the tail's own leading constant word. Matching
     // `findWordAfterTotalMarker` on the vertex total alone, without also
     // requiring the literal `2` immediately before it, locked onto that
     // leading constant instead of the real total three words later,
@@ -510,6 +511,49 @@ describe("decodeTessDataStream", () => {
     const mesh = decodeTessDataStream(block);
 
     expect(Array.from(mesh.positions)).toEqual(positions);
+  });
+
+  it("rejects a look-alike record whose tail does not start 12, 100", () => {
+    // Real SolidWorks files also hold a record with the same `4, 8, 2, N`
+    // header and a `…, 2, TOTAL` tail, but whose tail starts `1, 8`, not
+    // `12, 100`. Its floats are not tessellation, yet they can pass both
+    // the position-range and the unit-normal checks, and then draw as large
+    // stray triangles. Synthetic values: a plausible-looking strip of 8.
+    const positions = Array.from({ length: 8 * 3 }, (_, i) => (i % 5) * 0.4);
+    const block = buildTessellationBlock(
+      [8],
+      positions,
+      unitNormals(8),
+      [1, 8],
+    );
+
+    const mesh = decodeTessDataStream(block);
+
+    expect(mesh.indices).toHaveLength(0);
+  });
+
+  it("keeps the real block next to a look-alike record in the same stream", () => {
+    const real = buildTessellationBlock(
+      [3],
+      [0, 0, 0, 0.01, 0, 0, 0, 0.01, 0],
+      unitNormals(3),
+    );
+    const lookAlike = buildTessellationBlock(
+      [8],
+      Array.from({ length: 8 * 3 }, (_, i) => (i % 5) * 0.4),
+      unitNormals(8),
+      [1, 8],
+    );
+    const stream = new Uint8Array(real.length + lookAlike.length);
+    stream.set(real, 0);
+    stream.set(lookAlike, real.length);
+
+    const mesh = decodeTessDataStream(stream);
+
+    expect(Array.from(mesh.positions)).toEqual(
+      Array.from(new Float32Array([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0])),
+    );
+    expect(Array.from(mesh.indices)).toEqual([0, 1, 2]);
   });
 
   itWithCorpus(

@@ -384,7 +384,8 @@ flowchart LR
 ```
 u32  4, 8, 2, N          marker, N = number of triangle strips
 u32  size[0..N-1]        vertices per strip, summing to TOTAL
-u32  a, b, 2, TOTAL      tail, ending with the vertex total
+u32  12, 100, 2, TOTAL  tail, ending with the vertex total (a look-alike
+                         record has 1, 8 here and is not tessellation)
 f32  TOTAL * 3           vertex positions, metres
 f32  TOTAL * 3           per-vertex normals
 ```

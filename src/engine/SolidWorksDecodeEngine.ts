@@ -108,6 +108,12 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 //   f32  TOTAL * 3           vertex positions, metres
 //   f32  TOTAL * 3           per-vertex normals
 
+// The tail `a, b, 2, TOTAL` of every real block has `a, b` = `12, 100`:
+// all 2,315 blocks of the NIST corpus, and 329,579 blocks of 241 real
+// customer parts (SolidWorks 2022 and older saves, not shareable). The only
+// other lead seen, `1, 8`, belonged to 33 look-alike records whose floats are
+// not tessellation (each spanned 1.5-3 m whatever the part's own size).
+const TESSELLATION_TAIL_LEAD = [12, 100] as const;
 const TESSELLATION_HEADER_MARKER = [4, 8, 2];
 const MAX_LOOPS = 20_000;
 const MIN_STRIP_SIZE = 3;
@@ -634,6 +640,14 @@ function scanAlignment(stream: Uint8Array, align: number): TessellationBlock[] {
       word += 1;
       continue;
     }
+    // Step 4b: the two words before that `2, TOTAL` must be the real tail's
+    // `12, 100`. Real files also hold a look-alike record with the same
+    // header and a `1, 8, 2, TOTAL` tail whose floats are not tessellation
+    // but can pass steps 6 and 7, drawing large stray triangles.
+    if (!tailLeadMatches(view, align, dataStartWord)) {
+      word += 1;
+      continue;
+    }
 
     // Step 5: there must be room left in the buffer for TOTAL vertices'
     // worth of positions *and* the same number of normals right after.
@@ -745,6 +759,23 @@ function findWordAfterTotalMarker(
     }
   }
   return undefined;
+}
+
+/**
+ * Whether the tail's two leading words, just before its `2, TOTAL`, are
+ * `TESSELLATION_TAIL_LEAD`. `dataStartWord` is the word after `TOTAL`, so
+ * the lead sits 4 and 3 words before it.
+ */
+function tailLeadMatches(
+  view: DataView,
+  align: number,
+  dataStartWord: number,
+): boolean {
+  return TESSELLATION_TAIL_LEAD.every(
+    (expected, i) =>
+      readU32(view, align + (dataStartWord - 4 + i) * BYTES_PER_WORD) ===
+      expected,
+  );
 }
 
 function readFloats(

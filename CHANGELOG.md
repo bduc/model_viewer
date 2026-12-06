@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- The SolidWorks decoder no longer draws large stray triangles from a record
+  that only looks like tessellation. Such a record has the same `4, 8, 2, N`
+  header, but its tail starts `1, 8` instead of `12, 100`, and its floats are
+  not geometry. A block now needs the `12, 100` tail.
+
 ## 1.0.0 — 2026-09-07
 
 The first published release. Everything below is new, because nothing was
